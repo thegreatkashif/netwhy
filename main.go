@@ -2,53 +2,114 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"flag"
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"time"
 )
 
 var version = "dev"
 
 type result struct {
-	name   string
-	ok     bool
-	detail string
+	Name   string `json:"name"`
+	OK     bool   `json:"ok"`
+	Detail string `json:"detail"`
+}
+
+type report struct {
+	Version string   `json:"version"`
+	Checks  []result `json:"checks"`
+	Verdict string   `json:"verdict"`
+	Healthy bool     `json:"healthy"`
 }
 
 func main() {
-	fmt.Printf("netwhy %s\n\n", version)
+	jsonOut := flag.Bool("json", false, "print the report as JSON")
+	showVersion := flag.Bool("version", false, "print version and exit")
+	flag.Parse()
 
+	if *showVersion {
+		fmt.Println("netwhy", version)
+		return
+	}
+
+	iface := ifaceCheck()
 	ip := tcpCheck("Reach the internet by IP (1.1.1.1)", "tcp4", "1.1.1.1:443")
 	sysDNS := dnsSystem()
 	directDNS := dnsDirect()
 	portal := captive()
 	v6 := tcpCheck("IPv6 connectivity", "tcp6", "[2606:4700:4700::1111]:443")
 
-	for _, r := range []result{ip, sysDNS, directDNS, portal, v6} {
-		mark := "✔"
-		if !r.ok {
-			mark = "✘"
-		}
-		fmt.Printf("%s %-40s %s\n", mark, r.name, r.detail)
+	verdict, healthy := diagnose(iface, ip, sysDNS, directDNS, portal, v6)
+	rep := report{
+		Version: version,
+		Checks:  []result{iface, ip, sysDNS, directDNS, portal, v6},
+		Verdict: verdict,
+		Healthy: healthy,
 	}
 
-	fmt.Println("\nVerdict:")
+	if *jsonOut {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		enc.Encode(rep)
+	} else {
+		fmt.Printf("netwhy %s\n\n", version)
+		for _, r := range rep.Checks {
+			mark := "✔"
+			if !r.OK {
+				mark = "✘"
+			}
+			fmt.Printf("%s %-40s %s\n", mark, r.Name, r.Detail)
+		}
+		fmt.Printf("\nVerdict:\n  %s\n", verdict)
+	}
+
+	if !healthy {
+		os.Exit(1)
+	}
+}
+
+func diagnose(iface, ip, sysDNS, directDNS, portal, v6 result) (string, bool) {
 	switch {
-	case !ip.ok:
-		fmt.Println("  You have no working internet path. Check Wi-Fi/cable, router, or your ISP.")
-	case !portal.ok && portal.detail != "":
-		fmt.Println("  Internet is reachable but something is intercepting traffic (likely a captive portal). Open a browser and log in.")
-	case !sysDNS.ok && directDNS.ok:
-		fmt.Println("  The internet works, but your system DNS resolver is broken. Try another DNS server (e.g. 1.1.1.1).")
-	case !sysDNS.ok && !directDNS.ok:
-		fmt.Println("  IP works but DNS fails everywhere. DNS (port 53) may be blocked by your network.")
-	default:
-		fmt.Println("  Everything looks healthy. If a specific site fails, the problem is that site.")
-		if !v6.ok {
-			fmt.Println("  (No IPv6 here, which is normal on many networks.)")
+	case !iface.OK:
+		return "No active network connection. Check that Wi-Fi is on or the cable is plugged in.", false
+	case !ip.OK:
+		return "You are connected locally but cannot reach the internet. Check your router or ISP.", false
+	case !portal.OK:
+		return "Internet is reachable but something is intercepting traffic (likely a captive portal). Open a browser and log in.", false
+	case !sysDNS.OK && directDNS.OK:
+		return "The internet works, but your system DNS resolver is broken. Try another DNS server (e.g. 1.1.1.1).", false
+	case !sysDNS.OK && !directDNS.OK:
+		return "IP works but DNS fails everywhere. DNS (port 53) may be blocked by your network.", false
+	}
+	msg := "Everything looks healthy. If a specific site fails, the problem is that site."
+	if !v6.OK {
+		msg += " (No IPv6 here, which is normal on many networks.)"
+	}
+	return msg, true
+}
+
+func ifaceCheck() result {
+	name := "Network interface is up"
+	ifs, err := net.Interfaces()
+	if err != nil {
+		return result{name, false, "could not list interfaces"}
+	}
+	for _, i := range ifs {
+		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, _ := i.Addrs()
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && !n.IP.IsLinkLocalUnicast() {
+				return result{name, true, i.Name}
+			}
 		}
 	}
+	return result{name, false, "no active interface with an IPv4 address"}
 }
 
 func tcpCheck(name, network, addr string) result {
@@ -63,16 +124,17 @@ func tcpCheck(name, network, addr string) result {
 }
 
 func dnsSystem() result {
+	name := "DNS via your system resolver"
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	_, err := net.DefaultResolver.LookupHost(ctx, "example.com")
-	if err != nil {
-		return result{"DNS via your system resolver", false, "failed"}
+	if _, err := net.DefaultResolver.LookupHost(ctx, "example.com"); err != nil {
+		return result{name, false, "failed"}
 	}
-	return result{"DNS via your system resolver", true, "ok"}
+	return result{name, true, "ok"}
 }
 
 func dnsDirect() result {
+	name := "DNS via 1.1.1.1 directly"
 	r := &net.Resolver{
 		PreferGo: true,
 		Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -82,11 +144,10 @@ func dnsDirect() result {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	_, err := r.LookupHost(ctx, "example.com")
-	if err != nil {
-		return result{"DNS via 1.1.1.1 directly", false, "failed"}
+	if _, err := r.LookupHost(ctx, "example.com"); err != nil {
+		return result{name, false, "failed"}
 	}
-	return result{"DNS via 1.1.1.1 directly", true, "ok"}
+	return result{name, true, "ok"}
 }
 
 func captive() result {

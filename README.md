@@ -18,3 +18,12 @@ Download a binary for your OS from the Releases page, or:
 ## License
 
 MIT
+
+## Options
+
+    netwhy --json       machine-readable output
+    netwhy --version    print version
+
+Exit code is `0` when healthy and `1` when a problem is found, so it works in scripts:
+
+    netwhy || echo "network problem"
