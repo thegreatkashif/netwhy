@@ -11,3 +11,5 @@ archives:
         formats: [zip]
 checksum:
   name_template: checksums.txt
+release:
+  draft: false
