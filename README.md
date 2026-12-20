@@ -1,4 +1,8 @@
 # netwhy
+[![ci](https://github.com/thegreatkashif/netwhy/actions/workflows/ci.yml/badge.svg)](https://github.com/thegreatkashif/netwhy/actions/workflows/ci.yml)
+
+[![ci](https://github.com/thegreatkashif/netwhy/actions/workflows/ci.yml/badge.svg)](https://github.com/thegreatkashif/netwhy/actions/workflows/ci.yml)
+
 
 Answers one question: **why is my internet broken?**
 
