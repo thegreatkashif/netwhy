@@ -28,6 +28,8 @@ MIT
     netwhy --json       machine-readable output
     netwhy --version    print version
 
+A `?` beside the captive portal check means the probe was inconclusive (for example, it timed out or the test server returned an error). JSON output reports this as `"inconclusive": true`; it is not proof that a captive portal is absent. Other successful connectivity checks may still allow a healthy verdict.
+
 Exit code is `0` when healthy and `1` when a problem is found, so it works in scripts:
 
     netwhy || echo "network problem"
