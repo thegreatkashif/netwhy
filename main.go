@@ -76,7 +76,7 @@ func diagnose(iface, ip, sysDNS, directDNS, portal, v6 result) (string, bool) {
 	switch {
 	case !iface.OK:
 		return "No active network connection. Check that Wi-Fi is on or the cable is plugged in.", false
-	case !ip.OK:
+	case !ip.OK && !v6.OK:
 		return "You are connected locally but cannot reach the internet. Check your router or ISP.", false
 	case !portal.OK:
 		return "Internet is reachable but something is intercepting traffic (likely a captive portal). Open a browser and log in.", false
@@ -86,6 +86,9 @@ func diagnose(iface, ip, sysDNS, directDNS, portal, v6 result) (string, bool) {
 		return "IP works but DNS fails everywhere. DNS (port 53) may be blocked by your network.", false
 	}
 	msg := "Everything looks healthy. If a specific site fails, the problem is that site."
+	if !ip.OK {
+		msg += " (IPv4 reachability check failed, but IPv6 works.)"
+	}
 	if !v6.OK {
 		msg += " (No IPv6 here, which is normal on many networks.)"
 	}
@@ -104,12 +107,18 @@ func ifaceCheck() result {
 		}
 		addrs, _ := i.Addrs()
 		for _, a := range addrs {
-			if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && !n.IP.IsLinkLocalUnicast() {
+			if n, ok := a.(*net.IPNet); ok && usableInterfaceIP(n.IP) {
 				return result{name, true, i.Name}
 			}
 		}
 	}
-	return result{name, false, "no active interface with an IPv4 address"}
+	return result{name, false, "no active interface with a usable IPv4 or IPv6 address"}
+}
+
+// IsGlobalUnicast also includes private and unique-local addresses, which
+// are valid on an active LAN. It excludes loopback, link-local and unspecified IPs.
+func usableInterfaceIP(ip net.IP) bool {
+	return ip.IsGlobalUnicast()
 }
 
 func tcpCheck(name, network, addr string) result {
