@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -28,15 +30,70 @@ type report struct {
 }
 
 func main() {
-	jsonOut := flag.Bool("json", false, "print the report as JSON")
-	showVersion := flag.Bool("version", false, "print version and exit")
-	flag.Parse()
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, collectReport))
+}
 
+// run validates arguments before running probes and reports output failures to
+// callers instead of returning a misleading successful health check.
+func run(args []string, stdout, stderr io.Writer, collect func() report) int {
+	flags := flag.NewFlagSet("netwhy", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	jsonOut := flags.Bool("json", false, "print the report as JSON")
+	showVersion := flags.Bool("version", false, "print version and exit")
+	if err := flags.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() != 0 {
+		fmt.Fprintln(stderr, "netwhy: unexpected positional arguments")
+		flags.Usage()
+		return 2
+	}
 	if *showVersion {
-		fmt.Println("netwhy", version)
-		return
+		if _, err := fmt.Fprintln(stdout, "netwhy", version); err != nil {
+			return outputError(stderr, err)
+		}
+		return 0
 	}
 
+	rep := collect()
+	var err error
+	if *jsonOut {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		err = enc.Encode(rep)
+	} else {
+		var output strings.Builder
+		fmt.Fprintf(&output, "netwhy %s\n\n", rep.Version)
+		for _, r := range rep.Checks {
+			mark := "✔"
+			if r.Inconclusive {
+				mark = "?"
+			} else if !r.OK {
+				mark = "✘"
+			}
+			fmt.Fprintf(&output, "%s %-40s %s\n", mark, r.Name, r.Detail)
+		}
+		fmt.Fprintf(&output, "\nVerdict:\n  %s\n", rep.Verdict)
+		_, err = io.WriteString(stdout, output.String())
+	}
+	if err != nil {
+		return outputError(stderr, err)
+	}
+	if !rep.Healthy {
+		return 1
+	}
+	return 0
+}
+
+func outputError(stderr io.Writer, err error) int {
+	fmt.Fprintf(stderr, "netwhy: could not write report: %v\n", err)
+	return 2
+}
+
+func collectReport() report {
 	iface := ifaceCheck()
 	ip := tcpCheck("Reach the internet by IP (1.1.1.1)", "tcp4", "1.1.1.1:443")
 	sysDNS := dnsSystem()
@@ -45,33 +102,11 @@ func main() {
 	v6 := tcpCheck("IPv6 connectivity", "tcp6", "[2606:4700:4700::1111]:443")
 
 	verdict, healthy := diagnose(iface, ip, sysDNS, directDNS, portal, v6)
-	rep := report{
+	return report{
 		Version: version,
 		Checks:  []result{iface, ip, sysDNS, directDNS, portal, v6},
 		Verdict: verdict,
 		Healthy: healthy,
-	}
-
-	if *jsonOut {
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetIndent("", "  ")
-		enc.Encode(rep)
-	} else {
-		fmt.Printf("netwhy %s\n\n", version)
-		for _, r := range rep.Checks {
-			mark := "✔"
-			if r.Inconclusive {
-				mark = "?"
-			} else if !r.OK {
-				mark = "✘"
-			}
-			fmt.Printf("%s %-40s %s\n", mark, r.Name, r.Detail)
-		}
-		fmt.Printf("\nVerdict:\n  %s\n", verdict)
-	}
-
-	if !healthy {
-		os.Exit(1)
 	}
 }
 

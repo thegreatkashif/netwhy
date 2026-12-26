@@ -30,6 +30,10 @@ MIT
 
 A `?` beside the captive portal check means the probe was inconclusive (for example, it timed out or the test server returned an error). JSON output reports this as `"inconclusive": true`; it is not proof that a captive portal is absent. Other successful connectivity checks may still allow a healthy verdict.
 
-Exit code is `0` when healthy and `1` when a problem is found, so it works in scripts:
+Exit code is `0` when healthy, `1` when a problem is found, and `2` for invalid arguments or report output errors. No positional arguments are accepted. For example:
 
-    netwhy || echo "network problem"
+    netwhy
+    case $? in
+      1) echo "network problem" ;;
+      2) echo "netwhy usage or output error" ;;
+    esac
