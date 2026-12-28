@@ -183,15 +183,20 @@ func dnsSystem() result {
 	return result{Name: name, OK: true, Detail: "ok"}
 }
 
-func dnsDirect() result {
-	name := "DNS via 1.1.1.1 directly"
-	r := &net.Resolver{
+func directDNSResolver(dial func(context.Context, string, string) (net.Conn, error)) *net.Resolver {
+	return &net.Resolver{
 		PreferGo: true,
-		Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			d := net.Dialer{Timeout: 3 * time.Second}
-			return d.DialContext(ctx, "udp", "1.1.1.1:53")
+		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			// Preserve TCP fallback when a UDP DNS reply is truncated.
+			return dial(ctx, network, "1.1.1.1:53")
 		},
 	}
+}
+
+func dnsDirect() result {
+	name := "DNS via 1.1.1.1 directly"
+	d := net.Dialer{Timeout: 3 * time.Second}
+	r := directDNSResolver(d.DialContext)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if _, err := r.LookupHost(ctx, "example.com"); err != nil {
