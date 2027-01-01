@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -94,20 +95,38 @@ func outputError(stderr io.Writer, err error) int {
 }
 
 func collectReport() report {
-	iface := ifaceCheck()
-	ip := tcpCheck("Reach the internet by IP (1.1.1.1)", "tcp4", "1.1.1.1:443")
-	sysDNS := dnsSystem()
-	directDNS := dnsDirect()
-	portal := captive()
-	v6 := tcpCheck("IPv6 connectivity", "tcp6", "[2606:4700:4700::1111]:443")
+	checks := runProbes(
+		ifaceCheck,
+		func() result { return tcpCheck("Reach the internet by IP (1.1.1.1)", "tcp4", "1.1.1.1:443") },
+		dnsSystem,
+		dnsDirect,
+		captive,
+		func() result { return tcpCheck("IPv6 connectivity", "tcp6", "[2606:4700:4700::1111]:443") },
+	)
 
-	verdict, healthy := diagnose(iface, ip, sysDNS, directDNS, portal, v6)
+	verdict, healthy := diagnose(checks[0], checks[1], checks[2], checks[3], checks[4], checks[5])
 	return report{
 		Version: version,
-		Checks:  []result{iface, ip, sysDNS, directDNS, portal, v6},
+		Checks:  checks,
 		Verdict: verdict,
 		Healthy: healthy,
 	}
+}
+
+// Each diagnostic has its own timeout and does not depend on another probe.
+// Run them together while retaining their display and verdict order.
+func runProbes(probes ...func() result) []result {
+	checks := make([]result, len(probes))
+	var wg sync.WaitGroup
+	for i, probe := range probes {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			checks[i] = probe()
+		}()
+	}
+	wg.Wait()
+	return checks
 }
 
 func diagnose(iface, ip, sysDNS, directDNS, portal, v6 result) (string, bool) {
