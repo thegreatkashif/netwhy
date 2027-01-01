@@ -37,3 +37,27 @@ func TestCaptiveProbeUnavailable(t *testing.T) {
 		t.Fatalf("healthy=%t verdict=%s", healthy, msg)
 	}
 }
+
+func TestCaptivePortalWhenDirectInternetBlocked(t *testing.T) {
+	for _, status := range []int{http.StatusFound, http.StatusNetworkAuthenticationRequired} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(status)
+			}))
+			defer s.Close()
+			portal := captiveProbe(s.Client(), s.URL)
+			msg, healthy := diagnose(ok("iface"), fail("ipv4"), fail("system"), fail("direct"), portal, fail("ipv6"))
+			if healthy || !contains(msg, "captive portal") || contains(msg, "Internet is reachable") {
+				t.Fatalf("healthy=%t verdict=%q; want captive portal login advice without claiming internet reachability", healthy, msg)
+			}
+		})
+	}
+}
+
+func TestInconclusivePortalDoesNotHideUnreachableInternet(t *testing.T) {
+	portal := result{Name: "No captive portal", Inconclusive: true}
+	msg, healthy := diagnose(ok("iface"), fail("ipv4"), fail("system"), fail("direct"), portal, fail("ipv6"))
+	if healthy || !contains(msg, "cannot reach the internet") {
+		t.Fatalf("healthy=%t verdict=%q; want unreachable internet advice", healthy, msg)
+	}
+}
