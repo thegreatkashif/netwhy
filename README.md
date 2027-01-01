@@ -7,7 +7,7 @@
 Answers one question: **why is my internet broken?**
 
 Checks IP reachability, system vs direct DNS, captive portals and IPv6,
-then tells you the likely cause in plain English.
+then tells you the likely cause in plain English. Independent probes run concurrently so a slow or unreachable endpoint does not delay the start of other checks.
 
 ## Install
 
