@@ -114,10 +114,10 @@ func diagnose(iface, ip, sysDNS, directDNS, portal, v6 result) (string, bool) {
 	switch {
 	case !iface.OK:
 		return "No active network connection. Check that Wi-Fi is on or the cable is plugged in.", false
+	case !portal.OK && !portal.Inconclusive:
+		return "A web request suggests a captive portal is intercepting traffic. Open a browser and log in.", false
 	case !ip.OK && !v6.OK:
 		return "You are connected locally but cannot reach the internet. Check your router or ISP.", false
-	case !portal.OK && !portal.Inconclusive:
-		return "Internet is reachable but something is intercepting traffic (likely a captive portal). Open a browser and log in.", false
 	case !sysDNS.OK && directDNS.OK:
 		return "The internet works, but your system DNS resolver is broken. Try another DNS server (e.g. 1.1.1.1).", false
 	case !sysDNS.OK && !directDNS.OK:
