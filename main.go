@@ -136,6 +136,9 @@ func diagnose(iface, ip, sysDNS, directDNS, portal, v6 result) (string, bool) {
 	case !portal.OK && !portal.Inconclusive:
 		return "A web request suggests a captive portal is intercepting traffic. Open a browser and log in.", false
 	case !ip.OK && !v6.OK:
+		if portal.OK {
+			return "HTTP connectivity works, but the direct IPv4 and IPv6 TCP probes failed. Check firewall or routing restrictions.", false
+		}
 		return "You are connected locally but cannot reach the internet. Check your router or ISP.", false
 	case !sysDNS.OK && directDNS.OK:
 		return "The internet works, but your system DNS resolver is broken. Try another DNS server (e.g. 1.1.1.1).", false

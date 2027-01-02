@@ -15,7 +15,7 @@ func TestDiagnose(t *testing.T) {
 		{"all good", ok("i"), ok("ip"), ok("s"), ok("d"), ok("p"), ok("v6"), true, "healthy"},
 		{"no ipv6 is fine", ok("i"), ok("ip"), ok("s"), ok("d"), ok("p"), fail("v6"), true, "IPv6"},
 		{"no interface", fail("i"), fail("ip"), fail("s"), fail("d"), ok("p"), fail("v6"), false, "No active network"},
-		{"no internet", ok("i"), fail("ip"), fail("s"), fail("d"), ok("p"), fail("v6"), false, "cannot reach the internet"},
+		{"no internet", ok("i"), fail("ip"), fail("s"), fail("d"), result{Name: "p", Inconclusive: true}, fail("v6"), false, "cannot reach the internet"},
 		{"captive portal", ok("i"), ok("ip"), ok("s"), ok("d"), fail("p"), ok("v6"), false, "captive portal"},
 		{"broken system dns", ok("i"), ok("ip"), fail("s"), ok("d"), ok("p"), ok("v6"), false, "system DNS resolver"},
 		{"dns blocked", ok("i"), ok("ip"), fail("s"), fail("d"), ok("p"), ok("v6"), false, "port 53"},
