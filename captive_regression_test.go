@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -59,5 +60,33 @@ func TestInconclusivePortalDoesNotHideUnreachableInternet(t *testing.T) {
 	msg, healthy := diagnose(ok("iface"), fail("ipv4"), fail("system"), fail("direct"), portal, fail("ipv6"))
 	if healthy || !contains(msg, "cannot reach the internet") {
 		t.Fatalf("healthy=%t verdict=%q; want unreachable internet advice", healthy, msg)
+	}
+}
+
+// HTTP can work even when a network blocks access to the particular public
+// IP/port pairs used by the two raw connectivity checks.
+func TestSuccessfulPortalProbeWithBlockedDirectIP(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer s.Close()
+	portal := captiveProbe(s.Client(), s.URL)
+	if !portal.OK {
+		t.Fatalf("expected successful HTTP probe, got %+v", portal)
+	}
+	for _, sysDNS := range []result{ok("system"), fail("system")} {
+		msg, healthy := diagnose(ok("iface"), fail("ipv4"), sysDNS, fail("direct"), portal, fail("ipv6"))
+		if healthy || !contains(msg, "HTTP connectivity works") || contains(msg, "cannot reach the internet") {
+			t.Errorf("healthy=%t verdict=%q; want partial connectivity diagnosis", healthy, msg)
+		}
+		for _, args := range [][]string{nil, {"--json"}} {
+			var stdout, stderr bytes.Buffer
+			code := run(args, &stdout, &stderr, func() report {
+				return report{Version: version, Verdict: msg, Healthy: healthy}
+			})
+			if code != 1 || stderr.Len() != 0 || !contains(stdout.String(), "HTTP connectivity works") {
+				t.Errorf("args=%v code=%d stdout=%q stderr=%q", args, code, stdout.String(), stderr.String())
+			}
+		}
 	}
 }
