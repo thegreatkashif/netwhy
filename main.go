@@ -224,14 +224,21 @@ func dnsDirect() result {
 	return result{Name: name, OK: true, Detail: "ok"}
 }
 
-func captive() result {
-	client := &http.Client{
-		Timeout: 4 * time.Second,
+func newCaptiveClient() *http.Client {
+	// The captive portal check must observe the local network, not a
+	// configured HTTP proxy that could return its own redirects or 204.
+	// This is a one-shot probe, so do not retain idle connections.
+	return &http.Client{
+		Transport: &http.Transport{DisableKeepAlives: true},
+		Timeout:   4 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
 	}
-	return captiveProbe(client, "http://connectivitycheck.gstatic.com/generate_204")
+}
+
+func captive() result {
+	return captiveProbe(newCaptiveClient(), "http://connectivitycheck.gstatic.com/generate_204")
 }
 
 func captiveProbe(client *http.Client, url string) result {
